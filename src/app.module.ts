@@ -8,6 +8,7 @@ import { TmdbModule } from './tmdb/tmdb.module';
 import { ProwlarrModule } from './prowlarr/prowlarr.module';
 import { AlldebridModule } from './alldebrid/alldebrid.module';
 import { StreamingModule } from './streaming/streaming.module';
+import { SearchModule } from './search/search.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '@src/users/entities/user/user';
 import { WatchlistModule } from '@src/watchlist/watchlist.module';
@@ -63,7 +64,7 @@ import { setupAxiosRetryInterceptor } from './common/interceptors/axios-retry.in
       password: process.env.DB_PASSWORD as string,
       database: process.env.DB_DATABASE as string,
       entities: [User, Watchlist, ViewingHistory],
-      synchronize: true,
+      synchronize: process.env.NODE_ENV !== 'production',
     }),
     UsersModule,
     AuthModule,
@@ -71,6 +72,7 @@ import { setupAxiosRetryInterceptor } from './common/interceptors/axios-retry.in
     ProwlarrModule,
     AlldebridModule,
     StreamingModule,
+    SearchModule,
     WatchlistModule,
     ViewingHistoryModule,
     PrometheusModule.register({

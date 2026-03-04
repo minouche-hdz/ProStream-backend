@@ -79,6 +79,23 @@ export class ViewingHistoryController {
     return this.viewingHistoryService.getViewingHistory(user.id);
   }
 
+  @Get(':tmdbId/:mediaType')
+  @ApiOperation({
+    summary: "Obtenir la progression d'un média spécifique",
+  })
+  @ApiResponse({
+    status: HttpStatus.OK,
+    description: "Progression de l'utilisateur pour ce média",
+    type: ViewingHistory,
+  })
+  async getOne(
+    @GetUser() user: User,
+    @Param('tmdbId') tmdbId: number,
+    @Param('mediaType') mediaType: string,
+  ): Promise<ViewingHistory | null> {
+    return this.viewingHistoryService.getOne(user.id, tmdbId, mediaType);
+  }
+
   @Delete(':tmdbId/:mediaType')
   @ApiOperation({
     summary: "Supprimer un élément de l'historique de visionnage",
