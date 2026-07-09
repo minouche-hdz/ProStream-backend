@@ -1,0 +1,31 @@
+name: AI Security Audit (Full Repo)
+
+on:
+  schedule:
+    - cron: '0 6 * * 1' # Every Monday at 06:00 UTC
+  workflow_dispatch: {}
+
+jobs:
+  full-repo-review:
+    name: Full Repo AI Security Audit
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      contents: read
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      AI_REVIEW_MODEL: deepseek/deepseek-v4-pro
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: 🤖 Run full-repo AI security audit
+        run: node .github/scripts/ai-full-repo-review.mjs
