@@ -54,7 +54,9 @@ function upsertIssue(body, shouldFail) {
       'labels=security,automated',
     ]).toString(),
   );
-  const existing = openIssues.find((i) => i.body?.includes(MARKER));
+  // Match by marker, falling back to title — guards against picking up a
+  // stale issue from a previous run that failed to write its body correctly.
+  const existing = openIssues.find((i) => i.body?.includes(MARKER) || i.title === ISSUE_TITLE);
 
   if (existing) {
     execFileSync('gh', [
@@ -62,7 +64,7 @@ function upsertIssue(body, shouldFail) {
       `repos/${repo}/issues/${existing.number}`,
       '-X',
       'PATCH',
-      '-f',
+      '-F',
       `body=@${TMP_FILE}`,
     ]);
     execFileSync('gh', [
@@ -77,7 +79,7 @@ function upsertIssue(body, shouldFail) {
       `repos/${repo}/issues`,
       '-f',
       `title=${ISSUE_TITLE}`,
-      '-f',
+      '-F',
       `body=@${TMP_FILE}`,
       '-f',
       'labels[]=security',

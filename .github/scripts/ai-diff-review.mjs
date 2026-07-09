@@ -37,14 +37,14 @@ function upsertPrComment(body) {
       `repos/${repo}/issues/comments/${botComment.id}`,
       '-X',
       'PATCH',
-      '-f',
+      '-F',
       `body=@${TMP_FILE}`,
     ]);
   } else {
     execFileSync('gh', [
       'api',
       `repos/${repo}/issues/${prNumber}/comments`,
-      '-f',
+      '-F',
       `body=@${TMP_FILE}`,
     ]);
   }
