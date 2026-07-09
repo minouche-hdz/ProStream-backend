@@ -20,6 +20,7 @@
     "test:e2e": "jest --config ./test/jest-e2e.json",
     "test:e2e:local": "DB_HOST=localhost DB_PORT=5432 DB_USERNAME=prostream_user DB_PASSWORD=prostream_password DB_DATABASE=prostream_db npm run test:e2e",
     "pipeline": "npm run lint && npm run test:cov && npm run audit",
+    "audit": "npm audit --audit-level=high",
     "typeorm": "typeorm-ts-node-commonjs",
     "migration:generate": "npm run typeorm -- migration:generate",
     "migration:run": "npm run typeorm -- migration:run -d src/config/typeorm.config.ts",

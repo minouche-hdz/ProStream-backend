@@ -134,15 +134,71 @@ jobs:
       - name: 📥 Checkout code
         uses: actions/checkout@v4
 
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+          cache: 'npm'
+
+      - name: 📦 Install dependencies
+        run: npm ci
+
+      - name: 🛡️ Run npm audit
+        run: npm run audit
+
       - name: 🔍 Run Trivy vulnerability scanner
+        id: trivy-scan
+        continue-on-error: true
         uses: aquasecurity/trivy-action@0.33.1
         with:
           scan-type: 'fs'
           scan-ref: '.'
+          scanners: 'vuln,secret,misconfig'
+          severity: 'CRITICAL,HIGH'
+          exit-code: '1'
           format: 'sarif'
           output: 'trivy-results.sarif'
 
       - name: 📤 Upload Trivy results to GitHub Security
+        if: always()
         uses: github/codeql-action/upload-sarif@v4 # Mise à jour vers v4
         with:
           sarif_file: 'trivy-results.sarif'
+
+      - name: ❌ Fail job if Trivy found CRITICAL/HIGH issues
+        if: steps.trivy-scan.outcome == 'failure'
+        run: exit 1
+
+  # ============================================
+  # Job 5: AI Security Review (PR diff)
+  # ============================================
+  ai-pr-review:
+    name: AI Security Review (PR)
+    runs-on: ubuntu-latest
+    needs: test
+    if: github.event_name == 'pull_request'
+    permissions:
+      pull-requests: write
+      contents: read
+    env:
+      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      AI_REVIEW_MODEL: deepseek/deepseek-v4-pro
+      PR_NUMBER: ${{ github.event.pull_request.number }}
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      REPO: ${{ github.repository }}
+
+    steps:
+      - name: 📥 Checkout code
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha }}
+
+      - name: 🔧 Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24.x
+
+      - name: 🤖 Run AI diff review
+        run: node .github/scripts/ai-diff-review.mjs
