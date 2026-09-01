@@ -24,6 +24,9 @@ export class ViewingHistoryService {
     if (historyItem) {
       historyItem.progress = progress;
       historyItem.lastWatched = new Date();
+      // Mettre à jour les infos si elles ont changé (ex: poster)
+      if (title) historyItem.title = title;
+      if (posterPath) historyItem.posterPath = posterPath;
     } else {
       historyItem = this.viewingHistoryRepository.create({
         userId,
@@ -36,6 +39,16 @@ export class ViewingHistoryService {
       });
     }
     return this.viewingHistoryRepository.save(historyItem);
+  }
+
+  async getOne(
+    userId: string,
+    tmdbId: number,
+    mediaType: string,
+  ): Promise<ViewingHistory | null> {
+    return this.viewingHistoryRepository.findOne({
+      where: { userId, tmdbId, mediaType },
+    });
   }
 
   async getViewingHistory(userId: string): Promise<ViewingHistory[]> {

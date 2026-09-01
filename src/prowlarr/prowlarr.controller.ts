@@ -1,6 +1,14 @@
-import { Controller, Get, Query, UseGuards, HttpStatus } from '@nestjs/common';
+import {
+  Controller,
+  Get,
+  Query,
+  UseGuards,
+  HttpStatus,
+  UseInterceptors,
+} from '@nestjs/common';
 import { ProwlarrService } from './prowlarr.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard/jwt-auth.guard';
+import { CacheInterceptor } from '@nestjs/cache-manager';
 import {
   ApiTags,
   ApiOperation,
@@ -15,6 +23,7 @@ import {
 
 @ApiTags('prowlarr')
 @UseGuards(JwtAuthGuard)
+@UseInterceptors(CacheInterceptor)
 @Controller('prowlarr')
 @ApiBearerAuth()
 export class ProwlarrController {

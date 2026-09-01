@@ -36,9 +36,7 @@ interface FfprobeData {
 @Injectable()
 export class StreamingService implements OnModuleDestroy {
   private readonly logger = new Logger(StreamingService.name);
-  private readonly HLS_TEMP_DIR = fs.existsSync('/app')
-    ? '/app/hls_temp' // Environnement Docker
-    : path.join(os.tmpdir(), 'prostream_hls'); // Environnement local
+  private readonly HLS_TEMP_DIR: string;
   private readonly CLEANUP_INTERVAL_MS = 5 * 60 * 1000; // Nettoyage toutes les 5 minutes
   private readonly SESSION_TIMEOUT_MS = 60 * 60 * 1000; // Une session expire après 1 heure d'inactivité
   private cleanupTimer: NodeJS.Timeout | null = null;
@@ -48,6 +46,12 @@ export class StreamingService implements OnModuleDestroy {
     private httpService: HttpService,
     private configService: ConfigService,
   ) {
+    this.HLS_TEMP_DIR =
+      this.configService.get<string>('HLS_TEMP_DIR') ||
+      (fs.existsSync('/app')
+        ? '/app/hls_temp'
+        : path.join(os.tmpdir(), 'prostream_hls'));
+
     // Assurez-vous que le répertoire temporaire existe
     if (!fs.existsSync(this.HLS_TEMP_DIR)) {
       fs.mkdirSync(this.HLS_TEMP_DIR, { recursive: true });
@@ -154,6 +158,9 @@ export class StreamingService implements OnModuleDestroy {
       const audioStreams: FfprobeStream[] = metadata.streams.filter(
         (s) => s.codec_type === 'audio',
       );
+      const subtitleStreams: FfprobeStream[] = metadata.streams.filter(
+        (s) => s.codec_type === 'subtitle',
+      );
 
       if (!videoStream) {
         throw new Error('Aucune piste vidéo trouvée dans le fichier MKV.');
@@ -164,6 +171,9 @@ export class StreamingService implements OnModuleDestroy {
       );
       this.logger.log(
         `Nombre de pistes audio trouvées: ${audioStreams.length}`,
+      );
+      this.logger.log(
+        `Nombre de pistes de sous-titres trouvées: ${subtitleStreams.length}`,
       );
 
       const videoDir = path.join(sessionDir, 'video');
@@ -207,6 +217,23 @@ export class StreamingService implements OnModuleDestroy {
         });
       }
 
+      // 2.5 Extraire les sous-titres
+      const subtitlePaths: { lang: string; path: string; label: string }[] = [];
+      for (const [index, sub] of subtitleStreams.entries()) {
+        const subDir = path.join(sessionDir, `sub_${index}`);
+        fs.mkdirSync(subDir, { recursive: true });
+        const subFileName = `sub_${sub.tags?.language || `und`}_${index}.vtt`;
+        const subFilePath = path.join(subDir, subFileName);
+
+        this.extractSubtitle(mkvUrl, sub.index, subFilePath, sessionId, index);
+
+        subtitlePaths.push({
+          lang: sub.tags?.language || `und`,
+          label: sub.tags?.title || `Subtitle ${index + 1}`,
+          path: `sub_${index}/${subFileName}`,
+        });
+      }
+
       // 3. Attendre que les fichiers playlists soient créés (timeout 60s)
       this.logger.log('Attente de la création des fichiers playlists...');
       await this.waitForFile(videoPlaylistPath, 60000);
@@ -218,15 +245,20 @@ export class StreamingService implements OnModuleDestroy {
       // 4. Créer le master playlist manuellement
       let masterPlaylistContent = '#EXTM3U\n#EXT-X-VERSION:6\n';
 
-      // Ajouter les pistes audio d'abord (pour la référence)
+      // Ajouter les pistes audio
       audioPlaylistPaths.forEach((audio, index) => {
         masterPlaylistContent += `#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="${audio.lang}",DEFAULT=${index === 0 ? 'YES' : 'NO'},AUTOSELECT=YES,LANGUAGE="${audio.lang}",URI="${audio.path}"\n`;
       });
 
-      // Ajouter la piste vidéo avec référence au groupe audio
+      // Ajouter les pistes de sous-titres
+      subtitlePaths.forEach((sub) => {
+        masterPlaylistContent += `#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="${sub.label}",DEFAULT=NO,AUTOSELECT=YES,FORCED=NO,LANGUAGE="${sub.lang}",URI="${sub.path}"\n`;
+      });
+
+      // Ajouter la piste vidéo avec référence aux groupes audio et subs
       masterPlaylistContent += `#EXT-X-STREAM-INF:BANDWIDTH=${
         (videoStream.bit_rate as number) || 1000000
-      },RESOLUTION=${videoStream.width}x${videoStream.height},CODECS="avc1.64001f,mp4a.40.2"${audioPlaylistPaths.length > 0 ? ',AUDIO="audio"' : ''}\n`;
+      },RESOLUTION=${videoStream.width}x${videoStream.height},CODECS="avc1.64001f,mp4a.40.2"${audioPlaylistPaths.length > 0 ? ',AUDIO="audio"' : ''}${subtitlePaths.length > 0 ? ',SUBTITLES="subs"' : ''}\n`;
       masterPlaylistContent += `video/${videoPlaylistName}\n`;
 
       fs.writeFileSync(masterPlaylistPath, masterPlaylistContent);
@@ -303,14 +335,50 @@ export class StreamingService implements OnModuleDestroy {
         this.logger.error(
           `Erreur FFmpeg vidéo pour ${sessionId}: ${err.message}`,
         );
-        this.logger.error(`FFmpeg stdout: ${stdout}`);
-        this.logger.error(`FFmpeg stderr: ${stderr}`);
+        if (stderr) this.logger.error(`FFmpeg stderr: ${stderr}`);
+
+        // Tentative de redémarrage si ce n'est pas un arrêt manuel
         this.activeFfmpegProcesses.delete(`video-${sessionId}`);
-        this.cleanupSession(sessionId);
+        // On ne nettoie pas la session immédiatement pour laisser une chance au retry ou au debug
       })
       .on('end', () => {
         this.logger.log(`FFmpeg vidéo terminé pour ${sessionId}.`);
         this.activeFfmpegProcesses.delete(`video-${sessionId}`);
+      })
+      .run();
+  }
+
+  private extractSubtitle(
+    mkvUrl: string,
+    streamIndex: number,
+    outputPath: string,
+    sessionId: string,
+    subIndex: number,
+  ) {
+    const ffmpegCommand = ffmpeg(mkvUrl);
+
+    ffmpegCommand
+      .outputOptions(['-map', `0:${streamIndex}`, '-f', 'webvtt'])
+      .output(outputPath)
+      .on('start', (commandLine) => {
+        this.logger.log(
+          `Extraction sous-titre ${subIndex} démarrée : ${commandLine}`,
+        );
+        this.activeFfmpegProcesses.set(
+          `sub-${sessionId}-${subIndex}`,
+          ffmpegCommand.ffmpegProc as ChildProcess,
+        );
+      })
+      .on('error', (err) => {
+        if (!fs.existsSync(path.dirname(outputPath))) return;
+        this.logger.error(
+          `Erreur extraction sous-titre ${subIndex}: ${err.message}`,
+        );
+        this.activeFfmpegProcesses.delete(`sub-${sessionId}-${subIndex}`);
+      })
+      .on('end', () => {
+        this.logger.log(`Extraction sous-titre ${subIndex} terminée.`);
+        this.activeFfmpegProcesses.delete(`sub-${sessionId}-${subIndex}`);
       })
       .run();
   }
@@ -373,10 +441,8 @@ export class StreamingService implements OnModuleDestroy {
         this.logger.error(
           `Erreur FFmpeg audio ${audioIndex} pour ${sessionId}: ${err.message}`,
         );
-        this.logger.error(`FFmpeg stdout: ${stdout}`);
-        this.logger.error(`FFmpeg stderr: ${stderr}`);
+        if (stderr) this.logger.error(`FFmpeg stderr: ${stderr}`);
         this.activeFfmpegProcesses.delete(`audio-${sessionId}-${audioIndex}`);
-        this.cleanupSession(sessionId);
       })
       .on('end', () => {
         this.logger.log(
@@ -405,6 +471,10 @@ export class StreamingService implements OnModuleDestroy {
     throw new Error(`Timeout waiting for file: ${filePath}`);
   }
 
+  getHlsTempDir(): string {
+    return this.HLS_TEMP_DIR;
+  }
+
   // Méthode pour nettoyer les fichiers d'une session HLS
   cleanupSession(sessionId: string): void {
     const sessionDir = path.join(this.HLS_TEMP_DIR, sessionId);
@@ -413,7 +483,10 @@ export class StreamingService implements OnModuleDestroy {
       // Arrêter les processus FFmpeg associés à cette session
       this.stopFfmpegProcess(`video-${sessionId}`);
       for (const key of this.activeFfmpegProcesses.keys()) {
-        if (key.startsWith(`audio-${sessionId}`)) {
+        if (
+          key.startsWith(`audio-${sessionId}`) ||
+          key.startsWith(`sub-${sessionId}`)
+        ) {
           this.stopFfmpegProcess(key);
         }
       }

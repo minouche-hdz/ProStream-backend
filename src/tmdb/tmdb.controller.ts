@@ -5,9 +5,11 @@ import {
   Param,
   UseGuards,
   HttpStatus,
+  UseInterceptors,
 } from '@nestjs/common';
 import { TmdbService } from './tmdb.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard/jwt-auth.guard';
+import { CacheInterceptor } from '@nestjs/cache-manager';
 import {
   ApiTags,
   ApiOperation,
@@ -28,6 +30,7 @@ import {
 
 @ApiTags('tmdb')
 @UseGuards(JwtAuthGuard)
+@UseInterceptors(CacheInterceptor)
 @Controller('tmdb')
 @ApiBearerAuth()
 export class TmdbController {

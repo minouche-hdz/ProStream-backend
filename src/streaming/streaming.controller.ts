@@ -27,7 +27,6 @@ import { StartStreamDto } from './dto/start-stream.dto';
 @Controller('streaming')
 export class StreamingController {
   private readonly logger = new Logger(StreamingController.name);
-  private readonly HLS_TEMP_DIR = '/app/hls_temp'; // Doit correspondre à celui du service
 
   constructor(private readonly streamingService: StreamingService) {}
 
@@ -143,8 +142,10 @@ export class StreamingController {
       ? filePath.join('/')
       : filePath || '';
 
+    const hlsTempDir = this.streamingService.getHlsTempDir();
+
     // Construire le chemin complet du fichier
-    const fullPath = path.join(this.HLS_TEMP_DIR, sessionId, pathString);
+    const fullPath = path.join(hlsTempDir, sessionId, pathString);
 
     // Vérifier que le fichier existe
     if (!fs.existsSync(fullPath)) {
@@ -154,7 +155,7 @@ export class StreamingController {
 
     // Vérifier que le chemin ne sort pas du répertoire de session (sécurité)
     const normalizedPath = path.normalize(fullPath);
-    const sessionDir = path.join(this.HLS_TEMP_DIR, sessionId);
+    const sessionDir = path.join(hlsTempDir, sessionId);
     if (!normalizedPath.startsWith(sessionDir)) {
       this.logger.warn(`Tentative d'accès non autorisé: ${fullPath}`);
       throw new NotFoundException('Accès non autorisé.');
